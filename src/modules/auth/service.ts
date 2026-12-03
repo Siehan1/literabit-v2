@@ -3,6 +3,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { getDb, students, users } from "@/db";
 import type { LiterabitSchema } from "@/db";
 import { hashSecret, verifySecret } from "@/lib/crypto";
+import { PARENT_GATE_TTL_SECONDS } from "@/lib/session";
 import type { ParentGatePayload, SessionPayload, StudentSessionPayload } from "@/lib/session";
 import type {
   ActiveStudentDto,
@@ -11,11 +12,16 @@ import type {
   LoginInput,
   LoginRedirectPath,
   LoginResult,
+  ParentGateVerifyResult,
   RegisteredParentUser,
   RegisterParentInput,
 } from "./schemas";
 
-export type AuthErrorCode = "CONFLICT" | "INVALID_CREDENTIALS" | "UNAUTHORIZED";
+export type AuthErrorCode =
+  | "CONFLICT"
+  | "INVALID_CREDENTIALS"
+  | "INVALID_PARENT_PIN"
+  | "UNAUTHORIZED";
 
 export type AuthErrorDetail = {
   field: string;
@@ -227,5 +233,61 @@ export async function getAuthSessionContext(
     user,
     activeStudent,
     parentGateVerified,
+  };
+}
+
+export type VerifyParentPinServiceInput = {
+  session: SessionPayload & { role: "PARENT" };
+  parentPin: string;
+};
+
+export type VerifyParentPinServiceResult = {
+  gatePayload: ParentGatePayload;
+  issuedAtSeconds: number;
+  result: ParentGateVerifyResult;
+};
+
+export async function verifyParentPin(
+  input: VerifyParentPinServiceInput,
+  db: AuthDatabase = getDb(),
+): Promise<VerifyParentPinServiceResult> {
+  const userRows = await db
+    .select({
+      id: users.id,
+      role: users.role,
+      parentPinHash: users.parentPinHash,
+    })
+    .from(users)
+    .where(eq(users.id, input.session.userId))
+    .limit(1);
+
+  const user = userRows[0];
+  if (user === undefined || user.role !== "PARENT") {
+    throw new AuthError("UNAUTHORIZED", "Sesi tidak valid. Silakan masuk kembali.");
+  }
+
+  const storedPinHash = user.parentPinHash;
+  const hasStoredPinHash = storedPinHash !== null && storedPinHash.length > 0;
+  const candidateHash = hasStoredPinHash ? storedPinHash : UNKNOWN_USER_PASSWORD_HASH;
+  const isPinValid = await verifySecret(input.parentPin, candidateHash);
+
+  if (!hasStoredPinHash || !isPinValid) {
+    throw new AuthError("INVALID_PARENT_PIN", "PIN orang tua tidak valid.");
+  }
+
+  const issuedAtSeconds = Math.floor(Date.now() / 1000);
+  const verifiedAt = issuedAtSeconds * 1000;
+  const expiresAt = new Date((issuedAtSeconds + PARENT_GATE_TTL_SECONDS) * 1000).toISOString();
+
+  return {
+    gatePayload: {
+      userId: user.id,
+      verifiedAt,
+    },
+    issuedAtSeconds,
+    result: {
+      parentGateVerified: true,
+      expiresAt,
+    },
   };
 }

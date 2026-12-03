@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { handleAuthRouteError } from "../../src/app/api/v1/auth/_lib/error-response";
 import type { LiterabitSchema } from "../../src/db";
 import {
   apiSuccess,
@@ -10,12 +11,14 @@ import {
 } from "../../src/lib/api-response";
 import { hashSecret } from "../../src/lib/crypto";
 import { GuardError } from "../../src/lib/guards";
-import { loginSchema } from "../../src/modules/auth/schemas";
+import { PARENT_GATE_TTL_SECONDS } from "../../src/lib/session";
+import { loginSchema, verifyParentPinSchema } from "../../src/modules/auth/schemas";
 import {
   AuthError,
   authenticateUser,
   getAuthSessionContext,
   getLoginRedirectPath,
+  verifyParentPin,
 } from "../../src/modules/auth/service";
 
 function createFakeSelectDb(resultQueue: unknown[][]): {
@@ -525,5 +528,196 @@ describe("auth service login and session context", () => {
         roleMismatchDb.db,
       ),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+});
+
+describe("auth verifyParentPinSchema", () => {
+  test("accepts valid 4-digit numeric PINs including leading zeros", () => {
+    for (const parentPin of ["0000", "0123", "1234", "9999"]) {
+      const parsed = verifyParentPinSchema.safeParse({ parentPin });
+      expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data).toEqual({ parentPin });
+      }
+    }
+  });
+
+  test("rejects missing, non-object, wrong-type, padded, and non-4-digit PINs in Indonesian", () => {
+    const nonObject = verifyParentPinSchema.safeParse(null);
+    expect(nonObject.success).toBe(false);
+    if (!nonObject.success) {
+      expect(nonObject.error.issues[0]?.message).toBe("Body permintaan harus berupa objek JSON.");
+    }
+
+    const missingPin = verifyParentPinSchema.safeParse({});
+    expect(missingPin.success).toBe(false);
+    if (!missingPin.success) {
+      expect(missingPin.error.issues[0]?.path).toEqual(["parentPin"]);
+      expect(missingPin.error.issues[0]?.message).toBe("PIN orang tua wajib diisi.");
+    }
+
+    for (const invalidInput of [
+      { parentPin: 1234 },
+      { parentPin: null },
+      { parentPin: "" },
+      { parentPin: "123" },
+      { parentPin: "12345" },
+      { parentPin: "12ab" },
+      { parentPin: " 1234 " },
+    ]) {
+      const parsed = verifyParentPinSchema.safeParse(invalidInput);
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.path).toEqual(["parentPin"]);
+        expect(parsed.error.issues[0]?.message).toBe(
+          "PIN orang tua harus terdiri dari 4 digit angka.",
+        );
+      }
+    }
+  });
+});
+
+describe("auth service verifyParentPin", () => {
+  test("verifies matching 4-digit PIN and computes 15-minute expiration metadata", async () => {
+    const parentId = "11111111-1111-4111-8111-111111111111";
+    const parentPinHash = await hashSecret("2468");
+
+    const fake = createFakeSelectDb([
+      [
+        {
+          id: parentId,
+          role: "PARENT",
+          parentPinHash,
+        },
+      ],
+    ]);
+
+    const beforeSeconds = Math.floor(Date.now() / 1000);
+    const verified = await verifyParentPin(
+      {
+        session: { userId: parentId, role: "PARENT" },
+        parentPin: "2468",
+      },
+      fake.db,
+    );
+    const afterSeconds = Math.floor(Date.now() / 1000);
+
+    expect(verified.issuedAtSeconds).toBeGreaterThanOrEqual(beforeSeconds);
+    expect(verified.issuedAtSeconds).toBeLessThanOrEqual(afterSeconds);
+    expect(verified.gatePayload).toEqual({
+      userId: parentId,
+      verifiedAt: verified.issuedAtSeconds * 1000,
+    });
+    expect(verified.result).toEqual({
+      parentGateVerified: true,
+      expiresAt: new Date(
+        (verified.issuedAtSeconds + PARENT_GATE_TTL_SECONDS) * 1000,
+      ).toISOString(),
+    });
+    expect("parentPinHash" in verified.result).toBe(false);
+    expect(fake.queryCount()).toBe(1);
+  });
+
+  test("rejects wrong PIN and missing/empty parentPinHash with AuthError INVALID_PARENT_PIN", async () => {
+    const parentId = "11111111-1111-4111-8111-111111111111";
+    const parentPinHash = await hashSecret("2468");
+
+    const wrongPinDb = createFakeSelectDb([[{ id: parentId, role: "PARENT", parentPinHash }]]);
+    await expect(
+      verifyParentPin(
+        { session: { userId: parentId, role: "PARENT" }, parentPin: "9999" },
+        wrongPinDb.db,
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_PARENT_PIN",
+      message: "PIN orang tua tidak valid.",
+    });
+
+    const nullHashDb = createFakeSelectDb([
+      [{ id: parentId, role: "PARENT", parentPinHash: null }],
+    ]);
+    await expect(
+      verifyParentPin(
+        { session: { userId: parentId, role: "PARENT" }, parentPin: "2468" },
+        nullHashDb.db,
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_PARENT_PIN",
+      message: "PIN orang tua tidak valid.",
+    });
+
+    const emptyHashDb = createFakeSelectDb([[{ id: parentId, role: "PARENT", parentPinHash: "" }]]);
+    await expect(
+      verifyParentPin(
+        { session: { userId: parentId, role: "PARENT" }, parentPin: "2468" },
+        emptyHashDb.db,
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_PARENT_PIN",
+      message: "PIN orang tua tidak valid.",
+    });
+  });
+
+  test("throws AuthError UNAUTHORIZED when session user is missing or no longer PARENT", async () => {
+    const parentId = "11111111-1111-4111-8111-111111111111";
+
+    const missingUserDb = createFakeSelectDb([[]]);
+    await expect(
+      verifyParentPin(
+        { session: { userId: parentId, role: "PARENT" }, parentPin: "1234" },
+        missingUserDb.db,
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+    const adminRoleDb = createFakeSelectDb([
+      [{ id: parentId, role: "ADMIN", parentPinHash: null }],
+    ]);
+    await expect(
+      verifyParentPin(
+        { session: { userId: parentId, role: "PARENT" }, parentPin: "1234" },
+        adminRoleDb.db,
+      ),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+});
+
+describe("handleAuthRouteError centralized HTTP mapping", () => {
+  test("maps all AuthError codes, GuardError, and unexpected errors with no-store headers", async () => {
+    const cases = [
+      { code: "CONFLICT", expectedStatus: 409 },
+      { code: "INVALID_CREDENTIALS", expectedStatus: 401 },
+      { code: "INVALID_PARENT_PIN", expectedStatus: 403 },
+      { code: "UNAUTHORIZED", expectedStatus: 401 },
+    ] as const;
+
+    for (const item of cases) {
+      const response = handleAuthRouteError(new AuthError(item.code, "Pesan uji."));
+      expect(response.status).toBe(item.expectedStatus);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.json()).toEqual({
+        success: false,
+        error: {
+          code: item.code,
+          message: "Pesan uji.",
+        },
+      });
+    }
+
+    const guardRes = handleAuthRouteError(
+      new GuardError(403, "FORBIDDEN", "Anda tidak memiliki izin untuk mengakses fitur ini."),
+    );
+    expect(guardRes.status).toBe(403);
+    expect(guardRes.headers.get("Cache-Control")).toBe("no-store");
+    expect((await guardRes.json()).error.code).toBe("FORBIDDEN");
+
+    const consoleSpy = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const internalRes = handleAuthRouteError(new Error("secret stack info"));
+      expect(internalRes.status).toBe(500);
+      expect(internalRes.headers.get("Cache-Control")).toBe("no-store");
+      expect((await internalRes.json()).error.code).toBe("INTERNAL_SERVER_ERROR");
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });

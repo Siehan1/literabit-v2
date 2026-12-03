@@ -2,21 +2,14 @@ import {
   apiError,
   apiSuccess,
   apiValidationError,
-  handleApiRouteError,
   NO_STORE_HEADERS,
   parseJsonBody,
 } from "@/lib/api-response";
 import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
 import { attachSessionCookie, clearSecondaryAuthCookies } from "@/lib/session";
 import { loginSchema } from "@/modules/auth/schemas";
-import { AuthError, authenticateUser } from "@/modules/auth/service";
-import type { AuthErrorCode } from "@/modules/auth/service";
-
-const AUTH_ERROR_STATUS: Record<AuthErrorCode, number> = {
-  CONFLICT: 409,
-  INVALID_CREDENTIALS: 401,
-  UNAUTHORIZED: 401,
-};
+import { authenticateUser } from "@/modules/auth/service";
+import { handleAuthRouteError } from "../_lib/error-response";
 
 const LOGIN_RATE_LIMITER = createRateLimiter({
   maxRequests: 10,
@@ -60,15 +53,6 @@ export async function POST(request: Request): Promise<Response> {
 
     return response;
   } catch (error: unknown) {
-    if (error instanceof AuthError) {
-      return apiError(
-        AUTH_ERROR_STATUS[error.code],
-        error.code,
-        error.message,
-        error.details,
-        NO_STORE_HEADERS,
-      );
-    }
-    return handleApiRouteError(error, NO_STORE_HEADERS);
+    return handleAuthRouteError(error);
   }
 }

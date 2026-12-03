@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { decodeJwt } from "jose";
 import * as actualNextServer from "next/server";
 
 type RecordedCookie = {
@@ -34,19 +35,27 @@ mock.module("next/server", () => ({
 }));
 
 const { resetServerEnvCacheForTests } = await import("../../src/lib/env");
+const { GuardError, requireParentGateSession } = await import("../../src/lib/guards");
 const { resetAllRateLimitersForTests } = await import("../../src/lib/rate-limit");
 const {
+  attachParentGateCookie,
   attachSessionCookie,
   clearSecondaryAuthCookies,
   LITERABIT_PARENT_GATE_COOKIE,
   LITERABIT_SESSION_COOKIE,
   LITERABIT_STUDENT_COOKIE,
+  PARENT_GATE_TTL_SECONDS,
   SESSION_TTL_SECONDS,
+  signParentGateToken,
+  signSessionToken,
+  verifyParentGateToken,
   verifySessionToken,
 } = await import("../../src/lib/session");
 const { POST: loginPost } = await import("../../src/app/api/v1/auth/login/route");
 const { POST: logoutPost } = await import("../../src/app/api/v1/auth/logout/route");
 const { GET: meGet } = await import("../../src/app/api/v1/auth/me/route");
+const { POST: parentGateVerifyPost } =
+  await import("../../src/app/api/v1/auth/parent-gate/verify/route");
 
 describe("auth route handlers and cookie security attributes", () => {
   const originalEnv = { ...process.env };
@@ -231,5 +240,166 @@ describe("auth route handlers and cookie security attributes", () => {
       }),
     );
     expect(differentIp.status).toBe(400);
+  });
+
+  test("attachParentGateCookie enforces 15-minute TTL, exact exp alignment, and cookie security attributes", async () => {
+    setupTestEnv("production");
+    const userId = "11111111-1111-4111-8111-111111111111";
+    const issuedAtSeconds = Math.floor(Date.now() / 1000);
+    const verifiedAt = issuedAtSeconds * 1000;
+    const response = actualNextServer.NextResponse.json({ success: true });
+
+    await attachParentGateCookie(response, { userId, verifiedAt }, issuedAtSeconds);
+
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies).toHaveLength(1);
+    const gateHeader = setCookies[0] ?? "";
+    expect(gateHeader.startsWith(`${LITERABIT_PARENT_GATE_COOKIE}=`)).toBe(true);
+    const lower = gateHeader.toLowerCase();
+    expect(lower).toContain("httponly");
+    expect(lower).toContain("samesite=lax");
+    expect(lower).toContain("path=/");
+    expect(lower).toContain("secure");
+    expect(lower).toContain(`max-age=${PARENT_GATE_TTL_SECONDS}`);
+
+    const gateToken = response.cookies.get(LITERABIT_PARENT_GATE_COOKIE)?.value ?? "";
+    expect(await verifyParentGateToken(gateToken)).toEqual({ userId, verifiedAt });
+
+    const claims = decodeJwt(gateToken);
+    expect(claims.iat).toBe(issuedAtSeconds);
+    expect(claims.exp).toBe(issuedAtSeconds + PARENT_GATE_TTL_SECONDS);
+  });
+
+  test("rejects expired literabit_parent_gate token in verifyParentGateToken and requireParentGateSession", async () => {
+    const userId = "11111111-1111-4111-8111-111111111111";
+    const expiredIssuedAtSeconds = Math.floor(Date.now() / 1000) - PARENT_GATE_TTL_SECONDS - 1;
+    const expiredGateToken = await signParentGateToken(
+      { userId, verifiedAt: expiredIssuedAtSeconds * 1000 },
+      expiredIssuedAtSeconds,
+    );
+
+    expect(await verifyParentGateToken(expiredGateToken)).toBeNull();
+
+    const sessionToken = await signSessionToken({ userId, role: "PARENT" });
+    cookieJar.set(LITERABIT_SESSION_COOKIE, { value: sessionToken, options: undefined });
+    cookieJar.set(LITERABIT_PARENT_GATE_COOKIE, { value: expiredGateToken, options: undefined });
+
+    await expect(requireParentGateSession()).rejects.toBeInstanceOf(GuardError);
+    await expect(requireParentGateSession()).rejects.toMatchObject({
+      status: 403,
+      code: "PARENT_GATE_REQUIRED",
+    });
+  });
+
+  test("POST /api/v1/auth/parent-gate/verify enforces PARENT session, validation, payload cap, and preserves PIN quota on invalid format", async () => {
+    const unauthenticated = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentPin: "1234" }),
+      }),
+    );
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get("Cache-Control")).toBe("no-store");
+    expect(unauthenticated.headers.getSetCookie()).toEqual([]);
+    expect((await unauthenticated.json()).error.code).toBe("UNAUTHORIZED");
+
+    const adminToken = await signSessionToken({
+      userId: "22222222-2222-4222-8222-222222222222",
+      role: "ADMIN",
+    });
+    cookieJar.set(LITERABIT_SESSION_COOKIE, { value: adminToken, options: undefined });
+
+    const adminAttempt = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentPin: "1234" }),
+      }),
+    );
+    expect(adminAttempt.status).toBe(403);
+    expect(adminAttempt.headers.get("Cache-Control")).toBe("no-store");
+    expect(adminAttempt.headers.getSetCookie()).toEqual([]);
+    expect((await adminAttempt.json()).error.code).toBe("FORBIDDEN");
+
+    const parentAToken = await signSessionToken({
+      userId: "11111111-1111-4111-8111-111111111111",
+      role: "PARENT",
+    });
+    cookieJar.set(LITERABIT_SESSION_COOKIE, { value: parentAToken, options: undefined });
+
+    const malformed = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{bad-json",
+      }),
+    );
+    expect(malformed.status).toBe(400);
+    expect(malformed.headers.get("Cache-Control")).toBe("no-store");
+    expect(malformed.headers.getSetCookie()).toEqual([]);
+    expect((await malformed.json()).error.code).toBe("VALIDATION_ERROR");
+
+    const nonObject = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "[]",
+      }),
+    );
+    expect(nonObject.status).toBe(400);
+    expect(nonObject.headers.get("Cache-Control")).toBe("no-store");
+    expect(await nonObject.json()).toEqual({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Data yang dikirim tidak valid.",
+        details: [{ field: "body", message: "Body permintaan harus berupa objek JSON." }],
+      },
+    });
+
+    const invalidPin = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentPin: "12ab" }),
+      }),
+    );
+    expect(invalidPin.status).toBe(400);
+    expect(invalidPin.headers.get("Cache-Control")).toBe("no-store");
+    expect(await invalidPin.json()).toEqual({
+      success: false,
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "Data yang dikirim tidak valid.",
+        details: [
+          { field: "parentPin", message: "PIN orang tua harus terdiri dari 4 digit angka." },
+        ],
+      },
+    });
+
+    const oversized = await parentGateVerifyPost(
+      new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentPin: "1".repeat(20_000) }),
+      }),
+    );
+    expect(oversized.status).toBe(413);
+    expect(oversized.headers.get("Cache-Control")).toBe("no-store");
+    expect((await oversized.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+
+    // Malformed/non-4-digit requests must return 400 without consuming the 5-attempt PIN quota.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const res = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parentPin: "12" }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    }
   });
 });

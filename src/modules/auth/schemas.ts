@@ -17,6 +17,15 @@ const normalizedEmailSchema = z
   .max(254, { error: "Email maksimal 254 karakter." })
   .pipe(z.email({ error: "Format email tidak valid." }));
 
+const parentPinSchema = z
+  .string({
+    error: (issue) =>
+      issue.input === undefined
+        ? "PIN orang tua wajib diisi."
+        : "PIN orang tua harus terdiri dari 4 digit angka.",
+  })
+  .regex(/^\d{4}$/, { error: "PIN orang tua harus terdiri dari 4 digit angka." });
+
 export const registerParentSchema = z.object(
   {
     fullName: z
@@ -39,14 +48,7 @@ export const registerParentSchema = z.object(
       .refine((value) => getUtf8ByteLength(value) <= MAX_BCRYPT_PASSWORD_BYTES, {
         error: "Kata sandi maksimal 72 byte.",
       }),
-    parentPin: z
-      .string({
-        error: (issue) =>
-          issue.input === undefined
-            ? "PIN orang tua wajib diisi."
-            : "PIN orang tua harus terdiri dari 4 digit angka.",
-      })
-      .regex(/^\d{4}$/, { error: "PIN orang tua harus terdiri dari 4 digit angka." }),
+    parentPin: parentPinSchema,
   },
   { error: "Body permintaan harus berupa objek JSON." },
 );
@@ -111,4 +113,18 @@ export type AuthMeResult = {
   user: AuthUserDto;
   activeStudent: ActiveStudentDto | null;
   parentGateVerified: boolean;
+};
+
+export const verifyParentPinSchema = z.object(
+  {
+    parentPin: parentPinSchema,
+  },
+  { error: "Body permintaan harus berupa objek JSON." },
+);
+
+export type VerifyParentPinInput = z.infer<typeof verifyParentPinSchema>;
+
+export type ParentGateVerifyResult = {
+  parentGateVerified: true;
+  expiresAt: string;
 };

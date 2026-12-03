@@ -43,6 +43,7 @@
 - **Access:** `session.role === "PARENT"`.
 - **Request Body:** `{ "parentPin": "1234" }`
 - **Behavior:** Verifikasi terhadap `users.parent_pin_hash`. Jika cocok, terbitkan cookie `literabit_parent_gate` berdurasi 15 menit. Jika salah, return `403` (`INVALID_PARENT_PIN`).
+- **Response `200`:** `{ parentGateVerified: true, expiresAt }`.
 
 ## 6. `GET /api/v1/profiles` & `POST /api/v1/profiles/select` (`US-004`)
 
