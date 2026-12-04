@@ -30,11 +30,11 @@ OK      POST   /api/v1/auth/login
 OK      POST   /api/v1/auth/logout
 OK      GET    /api/v1/auth/me
 OK      POST   /api/v1/auth/parent-gate/verify
-PLANNED GET    /api/v1/profiles
-PLANNED POST   /api/v1/profiles/select
-PLANNED POST   /api/v1/parent/students
-PLANNED PATCH  /api/v1/parent/students/:studentId
-PLANNED DELETE /api/v1/parent/students/:studentId
+OK      GET    /api/v1/profiles
+OK      POST   /api/v1/profiles/select
+OK      POST   /api/v1/parent/students
+OK      PATCH  /api/v1/parent/students/:studentId
+OK      DELETE /api/v1/parent/students/:studentId
 ```
 
 ### Student Catalog, Reader, Quiz & Progress ([03-learning-and-assessment.md](03-learning-and-assessment.md))

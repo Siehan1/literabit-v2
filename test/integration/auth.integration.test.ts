@@ -1,7 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { decodeJwt } from "jose";
-import * as actualNextServer from "next/server";
 import { closeDatabase, createDatabaseClient, students, users } from "../../src/db";
 import type { DatabaseClient } from "../../src/db";
 import { hashSecret } from "../../src/lib/crypto";
@@ -22,52 +21,19 @@ import {
 } from "../../src/lib/session";
 import { authenticateUser, getAuthSessionContext } from "../../src/modules/auth/service";
 import { assertDisposableTestDatabase } from "../helpers/disposable-database";
+import {
+  extractSetCookieValue,
+  installNextRouteMocks,
+  testCookieJar as cookieJar,
+} from "../helpers/next-route-mocks";
 
-type RecordedCookie = {
-  value: string;
-  options: Record<string, unknown> | undefined;
-};
-
-const cookieJar = new Map<string, RecordedCookie>();
-
-const fakeCookieStore = {
-  get(name: string): { name: string; value: string } | undefined {
-    const entry = cookieJar.get(name);
-    if (entry === undefined) {
-      return undefined;
-    }
-    return { name, value: entry.value };
-  },
-  set(name: string, value: string, options?: Record<string, unknown>): void {
-    cookieJar.set(name, { value, options });
-  },
-  delete(name: string): void {
-    cookieJar.delete(name);
-  },
-};
-
-mock.module("next/headers", () => ({
-  cookies: async () => fakeCookieStore,
-}));
-
-mock.module("next/server", () => ({
-  ...actualNextServer,
-  connection: async () => undefined,
-}));
+installNextRouteMocks();
 
 const { POST: loginPost } = await import("../../src/app/api/v1/auth/login/route");
 const { POST: logoutPost } = await import("../../src/app/api/v1/auth/logout/route");
 const { GET: meGet } = await import("../../src/app/api/v1/auth/me/route");
 const { POST: parentGateVerifyPost } =
   await import("../../src/app/api/v1/auth/parent-gate/verify/route");
-
-function extractSetCookieValue(response: Response, name: string): string {
-  const header = response.headers.getSetCookie().find((entry) => entry.startsWith(`${name}=`));
-  if (header === undefined) {
-    return "";
-  }
-  return header.slice(name.length + 1).split(";")[0] ?? "";
-}
 
 function expectCookieClearedHeader(response: Response, name: string): void {
   const header = response.headers.getSetCookie().find((entry) => entry.startsWith(`${name}=`));

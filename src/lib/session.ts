@@ -186,10 +186,25 @@ export async function attachParentGateCookie(
   );
 }
 
+export async function attachStudentCookie(
+  response: CookieResponseTarget,
+  payload: StudentSessionPayload,
+): Promise<void> {
+  const token = await signStudentToken(payload);
+  response.cookies.set(LITERABIT_STUDENT_COOKIE, token, getCookieOptions(SESSION_TTL_SECONDS));
+}
+
+export function clearStudentCookie(response: CookieResponseTarget): void {
+  response.cookies.set(LITERABIT_STUDENT_COOKIE, "", getExpiredCookieOptions());
+}
+
+export function clearParentGateCookie(response: CookieResponseTarget): void {
+  response.cookies.set(LITERABIT_PARENT_GATE_COOKIE, "", getExpiredCookieOptions());
+}
+
 export function clearSecondaryAuthCookies(response: CookieResponseTarget): void {
-  const expiredOptions = getExpiredCookieOptions();
-  response.cookies.set(LITERABIT_STUDENT_COOKIE, "", expiredOptions);
-  response.cookies.set(LITERABIT_PARENT_GATE_COOKIE, "", expiredOptions);
+  clearStudentCookie(response);
+  clearParentGateCookie(response);
 }
 
 export async function clearAllAuthCookies(): Promise<void> {

@@ -52,5 +52,6 @@ export function getDb(): PostgresJsDatabase<LiterabitSchema> {
   return getDbClient().db;
 }
 
+export * from "./errors";
 export * from "./migrations";
 export * from "./schema";

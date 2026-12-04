@@ -48,10 +48,14 @@
 ## 6. `GET /api/v1/profiles` & `POST /api/v1/profiles/select` (`US-004`)
 
 - **`GET /api/v1/profiles`:** Wajib `session.role === "PARENT"`. Mengembalikan daftar anak `WHERE parent_id = session.userId`.
-- **`POST /api/v1/profiles/select`:** Body `{ "studentId": "uuid" }`. Wajib `session.role === "PARENT"`; jika sudah ada `literabit_student` aktif sebelumnya (ganti profil dari ruang anak), wajib `literabit_parent_gate` valid (`403 PARENT_GATE_REQUIRED`). Verifikasi `WHERE id = studentId AND parent_id = session.userId` (`404` jika tidak ditemukan), lalu set cookie `literabit_student`.
+- **Response `200` (`GET /api/v1/profiles`):** `{ profiles: [{ id, displayName, birthYear, avatar, recommendedLevel, totalXp, level, createdAt, updatedAt }], activeStudentId: string | null }`.
+- **`POST /api/v1/profiles/select`:** Body `{ "studentId": "uuid" }`. Wajib `session.role === "PARENT"`; jika sudah ada `literabit_student` aktif sebelumnya (ganti profil dari ruang anak), wajib `literabit_parent_gate` valid (`403 PARENT_GATE_REQUIRED`). Verifikasi `WHERE id = studentId AND parent_id = session.userId` (`404` jika tidak ditemukan), lalu set cookie `literabit_student` dan hapus cookie `literabit_parent_gate` agar perpindahan profil atau akses `/parent` berikutnya wajib verifikasi PIN ulang.
+- **Response `200` (`POST /api/v1/profiles/select`):** `{ activeStudent: { id, displayName, birthYear, avatar, recommendedLevel, totalXp, level, createdAt, updatedAt }, redirectTo: "/student" }`.
 
 ## 7. `POST / PATCH / DELETE /api/v1/parent/students` (`US-003`)
 
 - **Access:** `session.role === "PARENT"` **dan** `literabit_parent_gate` aktif (`403 PARENT_GATE_REQUIRED` jika belum verifikasi PIN).
-- **Body (`POST` / `PATCH`):** `{ "displayName": "Alya", "birthYear": 2017, "avatar": "owl", "recommendedLevel": "LEVEL_1" }`.
-- **Security:** Seluruh query mutasi/baca menyertakan `AND parent_id = session.userId`.
+- **Body (`POST` / `PATCH`):** `{ "displayName": "Alya", "birthYear": 2017, "avatar": "owl", "recommendedLevel": "LEVEL_1" }` (`PATCH` menerima pembaruan parsial minimal 1 field).
+- **Security:** Seluruh query mutasi/baca menyertakan `AND parent_id = session.userId`. Jika profil aktif yang sedang terpasang di cookie `literabit_student` dihapus, server menghapus cookie `literabit_student`.
+- **Response `201` (`POST`) / `200` (`PATCH`):** `{ student: { id, displayName, birthYear, avatar, recommendedLevel, totalXp, level, createdAt, updatedAt } }`.
+- **Response `200` (`DELETE`):** `{ deleted: true, studentId }`.

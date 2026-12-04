@@ -1,38 +1,9 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { decodeJwt } from "jose";
 import * as actualNextServer from "next/server";
+import { installNextRouteMocks, testCookieJar as cookieJar } from "../helpers/next-route-mocks";
 
-type RecordedCookie = {
-  value: string;
-  options: Record<string, unknown> | undefined;
-};
-
-const cookieJar = new Map<string, RecordedCookie>();
-
-const fakeCookieStore = {
-  get(name: string): { name: string; value: string } | undefined {
-    const entry = cookieJar.get(name);
-    if (entry === undefined) {
-      return undefined;
-    }
-    return { name, value: entry.value };
-  },
-  set(name: string, value: string, options?: Record<string, unknown>): void {
-    cookieJar.set(name, { value, options });
-  },
-  delete(name: string): void {
-    cookieJar.delete(name);
-  },
-};
-
-mock.module("next/headers", () => ({
-  cookies: async () => fakeCookieStore,
-}));
-
-mock.module("next/server", () => ({
-  ...actualNextServer,
-  connection: async () => undefined,
-}));
+installNextRouteMocks();
 
 const { resetServerEnvCacheForTests } = await import("../../src/lib/env");
 const { GuardError, requireParentGateSession } = await import("../../src/lib/guards");
