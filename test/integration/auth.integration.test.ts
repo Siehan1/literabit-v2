@@ -1,18 +1,23 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
+import { decodeJwt } from "jose";
 import * as actualNextServer from "next/server";
 import { closeDatabase, createDatabaseClient, students, users } from "../../src/db";
 import type { DatabaseClient } from "../../src/db";
 import { hashSecret } from "../../src/lib/crypto";
 import { resetServerEnvCacheForTests } from "../../src/lib/env";
+import { GuardError, requireParentGateSession } from "../../src/lib/guards";
 import { resetAllRateLimitersForTests } from "../../src/lib/rate-limit";
 import {
   LITERABIT_PARENT_GATE_COOKIE,
   LITERABIT_SESSION_COOKIE,
   LITERABIT_STUDENT_COOKIE,
+  PARENT_GATE_TTL_SECONDS,
   SESSION_TTL_SECONDS,
   signParentGateToken,
+  signSessionToken,
   signStudentToken,
+  verifyParentGateToken,
   verifySessionToken,
 } from "../../src/lib/session";
 import { authenticateUser, getAuthSessionContext } from "../../src/modules/auth/service";
@@ -53,6 +58,8 @@ mock.module("next/server", () => ({
 const { POST: loginPost } = await import("../../src/app/api/v1/auth/login/route");
 const { POST: logoutPost } = await import("../../src/app/api/v1/auth/logout/route");
 const { GET: meGet } = await import("../../src/app/api/v1/auth/me/route");
+const { POST: parentGateVerifyPost } =
+  await import("../../src/app/api/v1/auth/parent-gate/verify/route");
 
 function extractSetCookieValue(response: Response, name: string): string {
   const header = response.headers.getSetCookie().find((entry) => entry.startsWith(`${name}=`));
@@ -462,6 +469,350 @@ describeIntegration("auth login and session context integration", () => {
     } finally {
       await client.db.delete(users).where(eq(users.id, parent.id));
       await client.db.delete(users).where(eq(users.id, admin.id));
+    }
+  });
+
+  test("verifies Parent PIN against PostgreSQL, issues 15-minute gate cookie, and enforces cross-parent isolation", async () => {
+    const suffix = crypto.randomUUID();
+    const passwordHash = await hashSecret("GatePass123!");
+    const parentAPinHash = await hashSecret("2468");
+    const parentBPinHash = await hashSecret("1357");
+
+    const [parentA] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Parent Gate A",
+        email: `gate-parent-a-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: parentAPinHash,
+        role: "PARENT",
+      })
+      .returning({ id: users.id, email: users.email });
+
+    const [parentB] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Parent Gate B",
+        email: `gate-parent-b-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: parentBPinHash,
+        role: "PARENT",
+      })
+      .returning({ id: users.id });
+
+    const [parentWithoutPin] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Parent Missing Pin",
+        email: `gate-parent-nopin-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: null,
+        role: "PARENT",
+      })
+      .returning({ id: users.id });
+
+    const [admin] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Admin Gate",
+        email: `gate-admin-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: null,
+        role: "ADMIN",
+      })
+      .returning({ id: users.id });
+
+    if (
+      parentA === undefined ||
+      parentB === undefined ||
+      parentWithoutPin === undefined ||
+      admin === undefined
+    ) {
+      throw new Error("Failed to insert parent gate integration users");
+    }
+
+    try {
+      const [studentA] = await client.db
+        .insert(students)
+        .values({
+          parentId: parentA.id,
+          displayName: "Raka",
+          birthYear: 2017,
+          avatar: "owl",
+          recommendedLevel: "LEVEL_1",
+          totalXp: 90,
+          level: 1,
+        })
+        .returning({ id: students.id });
+
+      if (studentA === undefined) {
+        throw new Error("Failed to insert student for parent gate integration test");
+      }
+
+      const parentASessionToken = await signSessionToken({ userId: parentA.id, role: "PARENT" });
+      const studentAToken = await signStudentToken({
+        studentId: studentA.id,
+        parentId: parentA.id,
+      });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: parentASessionToken, options: undefined });
+      cookieJar.set(LITERABIT_STUDENT_COOKIE, { value: studentAToken, options: undefined });
+
+      await expect(requireParentGateSession()).rejects.toMatchObject({
+        status: 403,
+        code: "PARENT_GATE_REQUIRED",
+      });
+
+      // Wrong PIN (including Parent B's PIN) must fail with 403 INVALID_PARENT_PIN and emit no cookie.
+      const wrongPinRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parentPin: "1357" }),
+        }),
+      );
+      expect(wrongPinRes.status).toBe(403);
+      expect(wrongPinRes.headers.get("Cache-Control")).toBe("no-store");
+      expect(wrongPinRes.headers.getSetCookie()).toEqual([]);
+      expect(await wrongPinRes.json()).toEqual({
+        success: false,
+        error: {
+          code: "INVALID_PARENT_PIN",
+          message: "PIN orang tua tidak valid.",
+        },
+      });
+
+      const validPinRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parentPin: "2468" }),
+        }),
+      );
+      expect(validPinRes.status).toBe(200);
+      expect(validPinRes.headers.get("Cache-Control")).toBe("no-store");
+
+      const setCookies = validPinRes.headers.getSetCookie();
+      expect(setCookies).toHaveLength(1);
+      const gateHeader = setCookies[0] ?? "";
+      expect(gateHeader.startsWith(`${LITERABIT_PARENT_GATE_COOKIE}=`)).toBe(true);
+      expect(gateHeader.toLowerCase()).toContain("httponly");
+      expect(gateHeader.toLowerCase()).toContain("samesite=lax");
+      expect(gateHeader.toLowerCase()).toContain("path=/");
+      expect(gateHeader.toLowerCase()).toContain(`max-age=${PARENT_GATE_TTL_SECONDS}`);
+
+      const gateToken = extractSetCookieValue(validPinRes, LITERABIT_PARENT_GATE_COOKIE);
+      const verifiedGate = await verifyParentGateToken(gateToken);
+      expect(verifiedGate).not.toBeNull();
+      expect(verifiedGate?.userId).toBe(parentA.id);
+
+      const gateClaims = decodeJwt(gateToken);
+      const validBody = (await validPinRes.json()) as {
+        success: boolean;
+        data: { parentGateVerified: boolean; expiresAt: string };
+      };
+      expect(validBody.success).toBe(true);
+      expect(validBody.data.parentGateVerified).toBe(true);
+      expect(typeof gateClaims.exp).toBe("number");
+      expect(Date.parse(validBody.data.expiresAt)).toBe((gateClaims.exp ?? 0) * 1000);
+      expect(validBody.data.expiresAt).toBe(
+        new Date((verifiedGate?.verifiedAt ?? 0) + PARENT_GATE_TTL_SECONDS * 1000).toISOString(),
+      );
+
+      cookieJar.set(LITERABIT_PARENT_GATE_COOKIE, { value: gateToken, options: undefined });
+
+      const guardSession = await requireParentGateSession();
+      expect(guardSession).toEqual({ userId: parentA.id, role: "PARENT" });
+
+      const meAfterVerify = await meGet();
+      expect(meAfterVerify.status).toBe(200);
+      expect(await meAfterVerify.json()).toEqual({
+        success: true,
+        data: {
+          user: {
+            id: parentA.id,
+            fullName: "Parent Gate A",
+            email: parentA.email,
+            role: "PARENT",
+          },
+          activeStudent: {
+            id: studentA.id,
+            displayName: "Raka",
+            avatar: "owl",
+            recommendedLevel: "LEVEL_1",
+            totalXp: 90,
+            level: 1,
+          },
+          parentGateVerified: true,
+        },
+      });
+
+      // Expired gate cookie must be rejected by requireParentGateSession and reported false by /auth/me.
+      const expiredIssuedAtSeconds = Math.floor(Date.now() / 1000) - PARENT_GATE_TTL_SECONDS - 1;
+      const expiredGateToken = await signParentGateToken(
+        { userId: parentA.id, verifiedAt: expiredIssuedAtSeconds * 1000 },
+        expiredIssuedAtSeconds,
+      );
+      cookieJar.set(LITERABIT_PARENT_GATE_COOKIE, { value: expiredGateToken, options: undefined });
+
+      await expect(requireParentGateSession()).rejects.toMatchObject({
+        status: 403,
+        code: "PARENT_GATE_REQUIRED",
+      });
+      const meWithExpiredGate = await meGet();
+      expect(meWithExpiredGate.status).toBe(200);
+      expect(
+        ((await meWithExpiredGate.json()) as { data: { parentGateVerified: boolean } }).data
+          .parentGateVerified,
+      ).toBe(false);
+
+      // Restore valid gate cookie before verifying cross-parent isolation.
+      cookieJar.set(LITERABIT_PARENT_GATE_COOKIE, { value: gateToken, options: undefined });
+
+      // Parent A's gate cookie must never unlock Parent B's session.
+      const parentBSessionToken = await signSessionToken({ userId: parentB.id, role: "PARENT" });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: parentBSessionToken, options: undefined });
+
+      await expect(requireParentGateSession()).rejects.toBeInstanceOf(GuardError);
+      await expect(requireParentGateSession()).rejects.toMatchObject({
+        status: 403,
+        code: "PARENT_GATE_REQUIRED",
+      });
+
+      const parentBMe = await meGet();
+      expect(parentBMe.status).toBe(200);
+      const parentBMeBody = (await parentBMe.json()) as {
+        data: { activeStudent: unknown; parentGateVerified: boolean };
+      };
+      expect(parentBMeBody.data.parentGateVerified).toBe(false);
+      expect(parentBMeBody.data.activeStudent).toBeNull();
+
+      // Parent without a configured parent_pin_hash must always fail closed.
+      const noPinSessionToken = await signSessionToken({
+        userId: parentWithoutPin.id,
+        role: "PARENT",
+      });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: noPinSessionToken, options: undefined });
+
+      const noPinRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parentPin: "0000" }),
+        }),
+      );
+      expect(noPinRes.status).toBe(403);
+      expect(noPinRes.headers.getSetCookie()).toEqual([]);
+      expect((await noPinRes.json()).error.code).toBe("INVALID_PARENT_PIN");
+
+      // ADMIN session must be rejected with 403 FORBIDDEN.
+      const adminSessionToken = await signSessionToken({ userId: admin.id, role: "ADMIN" });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: adminSessionToken, options: undefined });
+
+      const adminRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ parentPin: "2468" }),
+        }),
+      );
+      expect(adminRes.status).toBe(403);
+      expect(adminRes.headers.getSetCookie()).toEqual([]);
+      expect((await adminRes.json()).error.code).toBe("FORBIDDEN");
+    } finally {
+      await client.db.delete(users).where(eq(users.id, parentA.id));
+      await client.db.delete(users).where(eq(users.id, parentB.id));
+      await client.db.delete(users).where(eq(users.id, parentWithoutPin.id));
+      await client.db.delete(users).where(eq(users.id, admin.id));
+    }
+  });
+
+  test("locks out per-user PIN verification with 429 after 5 wrong guesses without blocking other parents", async () => {
+    const suffix = crypto.randomUUID();
+    const passwordHash = await hashSecret("RatePass123!");
+    const pinAHash = await hashSecret("2468");
+    const pinBHash = await hashSecret("1357");
+
+    const [parentA] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Rate Parent A",
+        email: `rate-parent-a-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: pinAHash,
+        role: "PARENT",
+      })
+      .returning({ id: users.id });
+
+    const [parentB] = await client.db
+      .insert(users)
+      .values({
+        fullName: "Rate Parent B",
+        email: `rate-parent-b-${suffix}@literabit.test`,
+        passwordHash,
+        parentPinHash: pinBHash,
+        role: "PARENT",
+      })
+      .returning({ id: users.id });
+
+    if (parentA === undefined || parentB === undefined) {
+      throw new Error("Failed to insert rate limit integration users");
+    }
+
+    try {
+      const parentASession = await signSessionToken({ userId: parentA.id, role: "PARENT" });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: parentASession, options: undefined });
+
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const res = await parentGateVerifyPost(
+          new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-forwarded-for": `203.0.113.${attempt}`,
+            },
+            body: JSON.stringify({ parentPin: `000${attempt}` }),
+          }),
+        );
+        expect(res.status).toBe(403);
+        expect((await res.json()).error.code).toBe("INVALID_PARENT_PIN");
+      }
+
+      // Rotating x-forwarded-for must not bypass per-user lockout even with the real PIN.
+      const lockedRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "203.0.113.99",
+          },
+          body: JSON.stringify({ parentPin: "2468" }),
+        }),
+      );
+      expect(lockedRes.status).toBe(429);
+      expect(lockedRes.headers.get("Cache-Control")).toBe("no-store");
+      expect(lockedRes.headers.getSetCookie()).toEqual([]);
+      expect(Number(lockedRes.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect((await lockedRes.json()).error.code).toBe("RATE_LIMIT_EXCEEDED");
+
+      // Parent B remains unaffected on the same client IP.
+      const parentBSession = await signSessionToken({ userId: parentB.id, role: "PARENT" });
+      cookieJar.set(LITERABIT_SESSION_COOKIE, { value: parentBSession, options: undefined });
+
+      const parentBRes = await parentGateVerifyPost(
+        new Request("http://localhost/api/v1/auth/parent-gate/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "203.0.113.99",
+          },
+          body: JSON.stringify({ parentPin: "1357" }),
+        }),
+      );
+      expect(parentBRes.status).toBe(200);
+      expect(parentBRes.headers.getSetCookie()).toHaveLength(1);
+    } finally {
+      await client.db.delete(users).where(eq(users.id, parentA.id));
+      await client.db.delete(users).where(eq(users.id, parentB.id));
     }
   });
 });

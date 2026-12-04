@@ -29,7 +29,7 @@ OK      POST   /api/v1/auth/register
 OK      POST   /api/v1/auth/login
 OK      POST   /api/v1/auth/logout
 OK      GET    /api/v1/auth/me
-PLANNED POST   /api/v1/auth/parent-gate/verify
+OK      POST   /api/v1/auth/parent-gate/verify
 PLANNED GET    /api/v1/profiles
 PLANNED POST   /api/v1/profiles/select
 PLANNED POST   /api/v1/parent/students

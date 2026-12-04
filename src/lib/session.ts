@@ -59,11 +59,13 @@ function getExpiredCookieOptions(): ReturnType<typeof getCookieOptions> & { expi
 async function signPayload(
   payload: Record<string, unknown>,
   maxAgeSeconds: number,
+  issuedAtSeconds?: number,
 ): Promise<string> {
+  const iat = issuedAtSeconds ?? Math.floor(Date.now() / 1000);
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(`${maxAgeSeconds}s`)
+    .setIssuedAt(iat)
+    .setExpirationTime(iat + maxAgeSeconds)
     .sign(getSigningKey());
 }
 
@@ -97,8 +99,11 @@ export async function verifyStudentToken(token: string): Promise<StudentSessionP
   return verifyPayload(token, studentSessionPayloadSchema);
 }
 
-export async function signParentGateToken(payload: ParentGatePayload): Promise<string> {
-  return signPayload(payload, PARENT_GATE_TTL_SECONDS);
+export async function signParentGateToken(
+  payload: ParentGatePayload,
+  issuedAtSeconds?: number,
+): Promise<string> {
+  return signPayload(payload, PARENT_GATE_TTL_SECONDS, issuedAtSeconds);
 }
 
 export async function verifyParentGateToken(token: string): Promise<ParentGatePayload | null> {
@@ -166,6 +171,19 @@ export async function attachSessionCookie(
 ): Promise<void> {
   const token = await signSessionToken(payload);
   response.cookies.set(LITERABIT_SESSION_COOKIE, token, getCookieOptions(SESSION_TTL_SECONDS));
+}
+
+export async function attachParentGateCookie(
+  response: CookieResponseTarget,
+  payload: ParentGatePayload,
+  issuedAtSeconds?: number,
+): Promise<void> {
+  const token = await signParentGateToken(payload, issuedAtSeconds);
+  response.cookies.set(
+    LITERABIT_PARENT_GATE_COOKIE,
+    token,
+    getCookieOptions(PARENT_GATE_TTL_SECONDS),
+  );
 }
 
 export function clearSecondaryAuthCookies(response: CookieResponseTarget): void {
