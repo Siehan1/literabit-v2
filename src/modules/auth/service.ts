@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { getDb, students, users } from "@/db";
+import { getDb, isUniqueConstraintViolation, students, users } from "@/db";
 import type { LiterabitSchema } from "@/db";
 import { hashSecret, verifySecret } from "@/lib/crypto";
 import { PARENT_GATE_TTL_SECONDS } from "@/lib/session";
@@ -21,6 +21,7 @@ export type AuthErrorCode =
   | "CONFLICT"
   | "INVALID_CREDENTIALS"
   | "INVALID_PARENT_PIN"
+  | "NOT_FOUND"
   | "UNAUTHORIZED";
 
 export type AuthErrorDetail = {
@@ -58,22 +59,7 @@ function createEmailConflictError(): AuthError {
   ]);
 }
 
-export function isUniqueConstraintViolation(error: unknown, constraintName: string): boolean {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 4 && current !== null && typeof current === "object"; depth += 1) {
-    const record = current as Record<string, unknown>;
-    if (record.code === "23505") {
-      const pgConstraint = record.constraint_name ?? record.constraint;
-      if (pgConstraint === undefined || pgConstraint === constraintName) {
-        return true;
-      }
-    }
-    current = record.cause;
-  }
-
-  return false;
-}
+export { isUniqueConstraintViolation };
 
 export async function registerParent(
   input: RegisterParentInput,

@@ -82,7 +82,8 @@ export type LoginInput = z.infer<typeof loginSchema>;
 
 export type AuthUserRole = "PARENT" | "ADMIN";
 export type LoginRedirectPath = "/profiles" | "/admin";
-export type StudentDifficultyLevel = "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
+export const STUDENT_DIFFICULTY_LEVELS = ["LEVEL_1", "LEVEL_2", "LEVEL_3"] as const;
+export type StudentDifficultyLevel = (typeof STUDENT_DIFFICULTY_LEVELS)[number];
 
 export type AuthUserDto = {
   id: string;
