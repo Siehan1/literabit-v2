@@ -10,29 +10,29 @@ const LEVELS = [
     typography: "Minimal 18px · spasi 1.65",
     focus: "Menemukan informasi tersurat (literal) dan kosakata sehari-hari dari cerita pendek.",
     sample: "Sore hari, Raka membantu ibu menyiram pot melati di teras rumah.",
-    sampleClass: "text-[1.125rem] leading-[1.65]",
+    sampleClass: "reading-prose",
     variant: "tinted" as const,
   },
   {
     code: "LEVEL 2",
-    age: "Usia 8–10 tahun",
+    age: "Usia 9–10 tahun",
     wordRange: "250–500 kata",
     typography: "Minimal 16px · spasi 1.6",
     focus: "Menghubungkan sebab-akibat, menyimpulkan pesan cerita, dan memahami konteks kalimat.",
     sample:
       "Karena jembatan kayu itu licin selepas hujan, Bino memilih berjalan pelan sambil memeriksa setiap papan.",
-    sampleClass: "text-base leading-[1.6]",
+    sampleClass: "reading-prose-standard",
     variant: "default" as const,
   },
   {
     code: "LEVEL 3",
-    age: "Usia 10–12 tahun",
+    age: "Usia 11–12 tahun",
     wordRange: "500–800 kata",
     typography: "Minimal 16px · spasi 1.6",
     focus: "Menganalisis gagasan utama, perbandingan informasi, dan bacaan sains atau pengetahuan.",
     sample:
       "Cahaya matahari terdiri atas berbagai warna; molekul udara memantulkan gelombang biru lebih kuat ke segala arah.",
-    sampleClass: "text-base leading-[1.6]",
+    sampleClass: "reading-prose-standard",
     variant: "default" as const,
   },
 ] as const;
@@ -52,7 +52,7 @@ function ReadingLevelsSection(): React.JSX.Element {
           </p>
         </div>
 
-        <div className="mt-8 grid gap-5 lg:grid-cols-3">
+        <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {LEVELS.map((level) => (
             <Card key={level.code} variant={level.variant}>
               <CardHeader>

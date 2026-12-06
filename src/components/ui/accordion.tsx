@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export type AccordionProps = ComponentProps<"div">;
 
@@ -22,16 +22,16 @@ function AccordionItem({
     <details
       data-slot="accordion-item"
       className={cn(
-        "group rounded-2xl border border-border bg-card transition-colors open:border-[#bbe6da]",
+        "group/accordion-item rounded-2xl border border-input bg-card transition-colors open:border-primary",
         className,
       )}
       {...props}
     >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-left text-base font-semibold text-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 text-left text-base font-semibold text-foreground select-none transition-colors hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <span>{title}</span>
         <ChevronDown
           aria-hidden="true"
-          className="size-5 shrink-0 text-primary transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+          className="size-5 shrink-0 text-primary transition-transform duration-200 group-open/accordion-item:rotate-180 motion-reduce:transition-none"
         />
       </summary>
       <div className="px-5 pb-5 text-sm leading-relaxed text-muted-foreground">{children}</div>

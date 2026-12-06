@@ -1,4 +1,4 @@
-import { BookOpenText, CheckCheck, LockOpen, Sparkles } from "lucide-react";
+import { Award, BookOpenText, CheckCheck, LockOpen } from "lucide-react";
 import { Container } from "@/components/layout/container";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -29,7 +29,7 @@ const FLOW_STEPS = [
     title: "XP Adil Hanya pada Percobaan Pertama",
     description:
       "XP dihitung proporsional dari akurasi percobaan pertama. Mengulang kuis tetap dianjurkan untuk belajar, namun menghasilkan 0 XP agar anak tidak asal menebak.",
-    icon: Sparkles,
+    icon: Award,
   },
 ] as const;
 

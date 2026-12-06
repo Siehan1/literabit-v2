@@ -1,14 +1,14 @@
 import type { ComponentProps } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 const cardVariants = cva("flex flex-col rounded-2xl border text-card-foreground", {
   variants: {
     variant: {
       default: "border-border bg-card",
-      elevated: "border-border bg-card shadow-[0_3px_0_#ccd1d9]",
-      tinted: "border-[#bbe6da] bg-accent text-foreground",
-      warm: "border-[#edd18a] bg-warning-soft text-foreground",
+      elevated: "border-border bg-card shadow-xs",
+      tinted: "border-accent-border bg-accent text-foreground",
+      warm: "border-warning-border bg-warning-soft text-foreground",
     },
     padding: {
       none: "",
@@ -45,11 +45,15 @@ function CardHeader({ className, ...props }: ComponentProps<"div">): React.JSX.E
   );
 }
 
-function CardTitle({ className, ...props }: ComponentProps<"h3">): React.JSX.Element {
+export type CardTitleProps = ComponentProps<"h3"> & {
+  as?: "h2" | "h3" | "h4" | "p";
+};
+
+function CardTitle({ as: Comp = "h3", className, ...props }: CardTitleProps): React.JSX.Element {
   return (
-    <h3
+    <Comp
       data-slot="card-title"
-      className={cn("text-lg font-bold tracking-tight text-foreground", className)}
+      className={cn("font-heading text-lg font-bold tracking-tight text-foreground", className)}
       {...props}
     />
   );

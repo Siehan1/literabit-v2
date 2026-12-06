@@ -1,5 +1,5 @@
-import { cn } from "cn";
 import { BookOpen } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export type BrandLogoProps = {
   className?: string;
@@ -10,7 +10,7 @@ function BrandLogo({ className }: BrandLogoProps): React.JSX.Element {
     <span className={cn("inline-flex items-center gap-2.5", className)}>
       <span
         aria-hidden="true"
-        className="inline-flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-[0_2px_0_#0f5948]"
+        className="inline-flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground"
       >
         <BookOpen className="size-5" />
       </span>

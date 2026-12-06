@@ -2,12 +2,18 @@ import { Container } from "@/components/layout/container";
 import { Accordion, AccordionItem } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 
 const FAQ_ITEMS = [
   {
     question: "Apakah anak harus sudah bisa membaca sebelum memakai Literabit?",
-    answer:
-      "Ya. Literabit difokuskan secara khusus untuk melatih pemahaman bacaan (reading comprehension) bagi anak usia 6–12 tahun yang sudah memiliki kemampuan membaca teknis dasar.",
+    answer: (
+      <>
+        Ya. Literabit difokuskan secara khusus untuk melatih pemahaman bacaan (
+        <span lang="en">reading comprehension</span>) bagi anak usia 6–12 tahun yang sudah memiliki
+        kemampuan membaca teknis dasar.
+      </>
+    ),
   },
   {
     question: "Kenapa mengulang kuis pada materi yang sama menghasilkan 0 XP?",
@@ -17,7 +23,7 @@ const FAQ_ITEMS = [
   {
     question: "Bolehkah anak melihat kembali isi bacaan saat sedang mengerjakan kuis?",
     answer:
-      "Boleh. Tersedia tombol “Lihat Bacaan” berbentuk drawer/sheet di layar kuis agar anak bisa memeriksa detail teks tanpa menghapus jawaban yang sudah dipilih.",
+      "Boleh. Tersedia tombol “Lihat Bacaan” yang membuka panel bacaan langsung di layar kuis agar anak bisa memeriksa detail teks tanpa menghapus jawaban yang sudah dipilih.",
   },
   {
     question: "Bagaimana cara orang tua mencegah anak masuk ke dasbor orang tua?",
@@ -63,29 +69,30 @@ function FaqAndCtaSection(): React.JSX.Element {
           <div className="rounded-3xl bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-14">
             <div className="mx-auto max-w-2xl space-y-5 text-center">
               <div className="flex justify-center">
-                <Badge variant="xp" size="lg">
-                  Milestone 1 Segera Hadir
+                <Badge variant="default" size="lg">
+                  Pendaftaran Akun Segera Dibuka
                 </Badge>
               </div>
               <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
                 Siap Mulai Kebiasaan Membaca yang Lebih Teliti di Rumah?
               </h2>
               <p className="text-sm leading-relaxed text-primary-foreground sm:text-base">
-                Halaman registrasi akun orang tua dan login sedang disiapkan pada tahap pengembangan
-                berikutnya (Milestone 1 — Auth &amp; Profile Picker).
+                Halaman pendaftaran akun orang tua dan masuk sedang dalam tahap persiapan akhir agar
+                seluruh profil keluarga tersimpan aman sejak hari pertama.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                <Button variant="xp" size="lg" disabled>
-                  Daftar Akun Orang Tua (Segera Hadir)
+                {/* TODO(FE-M1-01): ganti tombol sementara ini dengan tautan ke /auth/register */}
+                <Button variant="xp" size="lg" disabled className="focus-visible:outline-xp">
+                  Daftar Akun Orang Tua (Segera Dibuka)
                 </Button>
-                <Button
-                  render={<a href="#cara-kerja" />}
-                  nativeButton={false}
+                <ButtonLink
+                  href="#jenjang"
                   variant="outline"
                   size="lg"
+                  className="focus-visible:outline-xp"
                 >
-                  Tinjau Cara Kerja
-                </Button>
+                  Lihat Jenjang Bacaan
+                </ButtonLink>
               </div>
             </div>
           </div>

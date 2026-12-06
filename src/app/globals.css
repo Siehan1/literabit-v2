@@ -2,8 +2,6 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -33,8 +31,12 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
+  --color-accent-border: var(--accent-border);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -45,20 +47,21 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --color-brand-mint: var(--brand-mint);
-  --color-brand-mint-dark: var(--brand-mint-dark);
   --color-cta: var(--cta);
   --color-cta-foreground: var(--cta-foreground);
   --color-cta-soft: var(--cta-soft);
+  --color-cta-border: var(--cta-border);
   --color-xp: var(--xp);
   --color-xp-foreground: var(--xp-foreground);
+  --color-xp-border: var(--xp-border);
+  --color-xp-bar: var(--xp-bar);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-destructive-soft: var(--destructive-soft);
+  --color-warning-border: var(--warning-border);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -81,40 +84,45 @@
   --muted: #e6e9ed;
   --muted-foreground: #5a626e;
   --border: #ccd1d9;
-  --input: #8b95a5;
+  --input: #737e8e;
 
-  /* 30% Brand — Mint Family */
+  /* 30% Brand (Mint Family) */
   --primary: #167d66;
   --primary-foreground: #ffffff;
   --accent: #e8f8f4;
   --accent-foreground: #167d66;
+  --accent-border: #bbe6da;
   --ring: #167d66;
-  --brand-mint: #48cfad;
-  --brand-mint-dark: #37bc9b;
 
-  /* 10% Accent — Bittersweet (CTA) & Sunflower (Gamification/XP) */
+  /* 10% Accent (Bittersweet CTA & Sunflower Gamification) */
   --cta: #c23924;
   --cta-foreground: #ffffff;
   --cta-soft: #fef0ed;
+  --cta-border: #f3c5bc;
   --xp: #ffce54;
   --xp-foreground: #434a54;
+  --xp-border: #d99b16;
+  --xp-bar: #a66e00;
 
   /* Semantic Status */
   --success: #3b6b1c;
   --success-foreground: #ffffff;
   --success-soft: #f2f9ea;
+  --success-border: #c8e3ad;
   --warning: #7a5200;
   --warning-soft: #fff8e6;
+  --warning-border: #edd18a;
   --destructive: #c63342;
   --destructive-foreground: #ffffff;
   --destructive-soft: #fdeeef;
+  --destructive-border: #f2c1c7;
 
   /* Charts (Parent & Admin Dashboard) */
   --chart-1: #167d66;
   --chart-2: #c23924;
-  --chart-3: #f6bb42;
-  --chart-4: #48cfad;
-  --chart-5: #656d78;
+  --chart-3: #a66e00;
+  --chart-4: #3b6b1c;
+  --chart-5: #5a626e;
 
   --radius: 0.625rem;
 
@@ -131,7 +139,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground leading-normal;
@@ -145,6 +153,17 @@
   h4 {
     font-family: var(--font-heading);
     text-wrap: balance;
+  }
+  a[href],
+  button:not(:disabled),
+  summary,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"],
+  [data-disabled] {
+    cursor: not-allowed;
   }
 }
 

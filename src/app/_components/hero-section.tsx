@@ -1,7 +1,8 @@
-import { ArrowRight, CheckCircle2, Lock, Star } from "lucide-react";
+import { CheckCircle2, Lock, Star } from "lucide-react";
 import { Container } from "@/components/layout/container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 
@@ -27,18 +28,13 @@ function HeroSection(): React.JSX.Element {
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button render={<a href="#mulai" />} nativeButton={false} variant="cta" size="lg">
+              {/* TODO(FE-M1-01): arahkan langsung ke /auth/register saat halaman registrasi siap */}
+              <ButtonLink href="#mulai" variant="cta" size="lg">
                 Daftar Akun Orang Tua
-                <ArrowRight aria-hidden="true" />
-              </Button>
-              <Button
-                render={<a href="#cara-kerja" />}
-                nativeButton={false}
-                variant="outline"
-                size="lg"
-              >
-                Pelajari Cara Kerjanya
-              </Button>
+              </ButtonLink>
+              <ButtonLink href="#cara-kerja" variant="outline" size="lg">
+                Lihat Alur Membaca
+              </ButtonLink>
             </div>
 
             <ul className="space-y-2.5 pt-2">
@@ -55,12 +51,12 @@ function HeroSection(): React.JSX.Element {
           </div>
 
           <div className="lg:col-span-6">
-            <Card variant="elevated" className="border-[#bbe6da]">
+            <Card variant="elevated" className="border-accent-border">
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">LEVEL 1</Badge>
-                    <Badge variant="default">Fabel & Cerita</Badge>
+                    <Badge variant="default">Fabel &amp; Cerita</Badge>
                     <Badge variant="neutral">4 menit</Badge>
                   </div>
                   <Badge variant="xp">
@@ -68,7 +64,9 @@ function HeroSection(): React.JSX.Element {
                     +50 XP
                   </Badge>
                 </div>
-                <CardTitle className="mt-2 text-xl">Kelinci Kecil dan Jembatan Kayu</CardTitle>
+                <CardTitle as="p" className="mt-2 text-xl">
+                  Kelinci Kecil dan Jembatan Kayu
+                </CardTitle>
               </CardHeader>
 
               <CardContent className="space-y-4">
@@ -97,7 +95,7 @@ function HeroSection(): React.JSX.Element {
               </CardContent>
 
               <CardFooter className="justify-between border-t border-border pt-4">
-                <Button variant="cta" size="sm" disabled>
+                <Button variant="cta" size="default" disabled>
                   <Lock aria-hidden="true" />
                   Mulai Kuis Pemahaman
                 </Button>
