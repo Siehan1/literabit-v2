@@ -8,10 +8,14 @@
 
 ## 1. Categories (`US-014`)
 
-- **`GET /api/v1/admin/categories`:** Semua kategori (`isActive` true & false) beserta jumlah materi terkait.
-- **`POST /api/v1/admin/categories`:** `{ name, slug, description?, isActive? }` (`409` jika `slug` duplikat).
-- **`PATCH /api/v1/admin/categories/:categoryId`:** Update nama, slug, deskripsi, atau toggle `isActive`.
-- **`DELETE /api/v1/admin/categories/:categoryId` (`AC-014.2`):** Jika kategori dirujuk >= 1 baris di `materials`, tolak dengan `422` (`CATEGORY_IN_USE`: _"Kategori masih memiliki materi terkait. Nonaktifkan kategori alih-alih menghapus."_).
+- **`GET /api/v1/admin/categories`:** Semua kategori (`isActive` true & false) beserta jumlah materi terkait (`materialCount`).
+  - **Response `200`:** `{ categories: [{ id, name, slug, description, isActive, materialCount, createdAt, updatedAt }] }`.
+- **`POST /api/v1/admin/categories`:** `{ name, slug, description?, isActive? }` (`409 CONFLICT` jika `slug` duplikat).
+  - **Response `201`:** `{ category: { id, name, slug, description, isActive, materialCount, createdAt, updatedAt } }`.
+- **`PATCH /api/v1/admin/categories/:categoryId`:** Update parsial (minimal 1 field) untuk `name`, `slug` (`409 CONFLICT` jika bentrok kategori lain), `description` (kirim `null` atau string kosong untuk mengosongkan), atau toggle `isActive`. Mengembalikan `404 NOT_FOUND` jika kategori tidak ditemukan.
+  - **Response `200`:** `{ category: { id, name, slug, description, isActive, materialCount, createdAt, updatedAt } }`.
+- **`DELETE /api/v1/admin/categories/:categoryId` (`AC-014.2`):** Jika kategori dirujuk >= 1 baris di `materials`, tolak dengan `422` (`CATEGORY_IN_USE`: _"Kategori masih memiliki materi terkait. Nonaktifkan kategori alih-alih menghapus."_). Mengembalikan `404 NOT_FOUND` jika kategori tidak ditemukan.
+  - **Response `200`:** `{ deleted: true, categoryId }`.
 
 ## 2. Materials & Sequential Sections (`US-015`)
 
