@@ -58,10 +58,10 @@ PLANNED GET /api/v1/parent/students/:studentId/summary
 ### Admin Lean CMS ([05-admin-cms.md](05-admin-cms.md))
 
 ```text
-PLANNED GET    /api/v1/admin/categories
-PLANNED POST   /api/v1/admin/categories
-PLANNED PATCH  /api/v1/admin/categories/:categoryId
-PLANNED DELETE /api/v1/admin/categories/:categoryId
+OK      GET    /api/v1/admin/categories
+OK      POST   /api/v1/admin/categories
+OK      PATCH  /api/v1/admin/categories/:categoryId
+OK      DELETE /api/v1/admin/categories/:categoryId
 
 PLANNED GET    /api/v1/admin/materials
 PLANNED POST   /api/v1/admin/materials
